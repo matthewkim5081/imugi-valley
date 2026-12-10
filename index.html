@@ -343,7 +343,7 @@ const roll=m=>{if(m.k==='bulga'){drop(m,make(12,!P.mk||Math.random()<.3?4:3));dr
  if(m.boss){drop(m,make(7,3));drop(m,make(7,2));if(Math.random()<.5)drop(m,make(7,2));return}
  if(m.k==='snake'||m.k==='lump')return;if(P.seen&&Math.random()>{boar:.3,goblin:.36,fox:.42,egg:.5,shadow:.5}[m.k])return;if(m.lv>=8){const q=Math.random();return drop(m,make(m.lv,q<.015?4:q<.1?3:q<.45?2:1))}const q=Math.random();drop(m,make(m.lv,q<.04?3:q<.17?2:q<.48||!P.seen?1:0))};
 const upLoot=dt=>{fullT-=dt;for(const o of loots){o.t+=dt;if(o.t>.5&&!P.dead&&dist(o,P)<36){if(P.bag.length>=BAGN){if(fullT<=0){fullT=3;say('가방이 가득 찼다. 대장장이에게 팔 수 있다')}continue}
-  o.end=1;o.it.nw=1;P.bag.push(o.it);sfx(620,.16,'triangle',.13,980);say(gname(o.it)+' 획득');if(!P.seen){P.seen=1;banner('첫 장비를 주웠다','B 키나 가방 단추를 눌러 착용하세요')}save()}}loots=loots.filter(o=>!o.end&&o.t<120)};
+  o.end=1;o.it.nw=1;P.bag.push(o.it);sfx(620,.16,'triangle',.13,980);say(gname(o.it)+' 획득');if(!P.seen){P.seen=1;banner('첫 장비를 주웠다','B 키나 가방 단추를 눌러 착용하세요')}save();if(auto)tidy()}}loots=loots.filter(o=>!o.end&&o.t<120)};
 const part=(x,y,col,t=.6,vx=0,vy=0)=>parts.push({x,y,col,t,m:t,vx,vy});
 const burst=(x,y,col,n)=>{for(let i=0;i<n;i++){const a=R(0,TAU),s=R(30,130);part(x,y,col,R(.3,.7),Math.cos(a)*s,Math.sin(a)*s-30)}};
 const ring=(x,y,r,col)=>rings.push({x,y,r,col,t:0});
@@ -392,7 +392,11 @@ const keys={};let joy=null;
 /* ---------- 자동사냥: 몬스터를 찾아가 싸우고 줍고 쉰다. 보스에게 먼저 덤비지 않고, 보스전의 붉은 바닥은 직접 피해야 한다 ---------- */
 let auto=false,wl=null;
 const awake=async()=>{try{if(auto&&!wl&&!document.hidden){wl=await navigator.wakeLock.request('screen');wl.addEventListener('release',()=>wl=null);if(!auto)wl.release()}else if(!auto&&wl)wl.release()}catch{}};
-const setAuto=(v,s)=>{auto=v;$('auto').setAttribute('aria-pressed',v);if(P){Object.assign(P,{hold:0,wait:0,rest:0,dodge:0,lure:0,am:null,at:0});if(!P.talk)P.goal=null;if(!v&&P.tg&&P.tg.st!=='fight'){P.tg=null;P.chase=false}}if(s)say(s);awake()};
+const setAuto=(v,s)=>{auto=v;$('auto').setAttribute('aria-pressed',v);if(P){Object.assign(P,{hold:0,wait:0,rest:0,dodge:0,lure:0,am:null,at:0});if(!P.talk)P.goal=null;if(!v&&P.tg&&P.tg.st!=='fight'){P.tg=null;P.chase=false}}if(s)say(s);if(v&&P)tidy();awake()};
+// 자동사냥 중 가방 정리: 더 좋은 장비는 입고, 못한 장비는 판다. 영웅과 전설은 팔지 않는다
+const tidy=()=>{const on=[];for(const s in SL){const b=P.bag.filter(i=>i.s===s&&better(i)).sort((a,b)=>score(b)-score(a))[0];if(b){equip(b);on.push(b)}}
+ const junk=P.bag.filter(i=>i.r<3&&!better(i)),g=junk.reduce((a,i)=>a+price(i),0);if(junk.length){P.bag=P.bag.filter(i=>!junk.includes(i));P.gold+=g;float(P.x,P.y-80,'+'+g+'냥','#ffd977')}
+ if(on.length||junk.length){say([on.length&&(on.length>1?`장비 ${on.length}개 착용`:gname(on[0])+' 착용'),junk.length&&`장비 ${junk.length}개를 ${g}냥에 팔았다`].filter(Boolean).join(', '));save()}};
 const prey=()=>{const l=mobs.filter(m=>!m.dead&&!m.boss&&m.k!=='lump'&&m.st!=='home'&&!(m.skip>T));let a=l;
  if(map==='vale'){const q=Q[P.q],k=q&&P.qs==='on'&&MOB[q.k].n0?q.k:['fox','goblin','boar'].find(k=>MOB[k].lv+(MOB[k].rng&&P.cls==='mage'?2:0)<=P.lv);a=l.filter(m=>m.k===k);if(!a.length)return{x:MOB[k].c[0],y:MOB[k].c[1],spot:1}}
  return a.reduce((b,m)=>!b||dist(m,P)<dist(b,P)?m:b,null)};
@@ -615,7 +619,7 @@ const bag=sell=>{if(!P||P.dead||mode!=='play')return;P.cast=null;let sel=null,su
 const shop=()=>{const it=[['물약','생명력 45% 회복',15,()=>P.pots++,P.pots+'개 보유',true],['무기 벼리기',`${CLS[P.cls].wpn} 공격력 +5`,40*(P.wpn+1),()=>P.wpn++,P.wpn+' / 5단계',P.wpn<5],['갑옷 덧대기','생명력 +16, 받는 피해 5% 감소',40*(P.arm+1),()=>P.arm++,P.arm+' / 5단계',P.arm<5]];
  dialog(`<h2 id="dh">대장간</h2><p>튼튼한 물건만 판다네. 지금 <b>${P.gold}냥</b>을 갖고 있구먼.</p><div class="shop">${it.map((s,i)=>`<button class="btn" id="b${i}" ${!s[5]||P.gold<s[2]?'disabled':''}><span>${s[0]}<small>${s[1]}. ${s[4]}</small></span><em>${s[5]?s[2]+'냥':'최고 단계'}</em></button>`).join('')}</div>`,[['장비 팔기',()=>bag(true)],['나가기']]);
  it.forEach((s,i)=>$('b'+i).onclick=()=>{P.gold-=s[2];s[3]();P.max=maxHp();sfx(880,.15,'triangle',.13,1200);save();shop();const b=$('b'+i);b.disabled||b.focus()})};
-const help=()=>dialog('<h2 id="dh">조작법</h2><dl class="keys"><dt>이동</dt><dd>WASD, 화살표 키, 바닥 클릭. 터치는 화면을 끌기</dd><dt>대상 선택</dt><dd>적을 클릭하거나 Tab. 고르면 다가가 자동으로 공격</dd><dt>기술</dt><dd>1, 2, 3, 4번 키 또는 아래 단추</dd><dt>물약</dt><dd>5번 키</dd><dt>자동사냥</dt><dd>R 키 또는 자동사냥 단추. 켜 둔 채 화면을 끌면 직접 움직임. 보스의 붉은 바닥은 직접 피하기</dd><dt>장비</dt><dd>바닥의 보따리를 밟으면 줍기</dd><dt>가방</dt><dd>B 키 또는 돈이 적힌 단추</dd><dt>대화</dt><dd>가까이에서 E</dd><dt>회복</dt><dd>싸우지 않을 때 저절로 회복</dd></dl><p class="rew">진행 상황은 이 브라우저에 직업별로 자동 저장됩니다.</p>',[['계속하기',null,1],['직업 고르기로 나가기',toTitle]]);
+const help=()=>dialog('<h2 id="dh">조작법</h2><dl class="keys"><dt>이동</dt><dd>WASD, 화살표 키, 바닥 클릭. 터치는 화면을 끌기</dd><dt>대상 선택</dt><dd>적을 클릭하거나 Tab. 고르면 다가가 자동으로 공격</dd><dt>기술</dt><dd>1, 2, 3, 4번 키 또는 아래 단추</dd><dt>물약</dt><dd>5번 키</dd><dt>자동사냥</dt><dd>R 키 또는 자동사냥 단추. 켜 둔 채 화면을 끌면 직접 움직임. 더 좋은 장비는 저절로 입고 못한 장비는 저절로 팖(영웅, 전설은 남김). 보스의 붉은 바닥은 직접 피하기</dd><dt>장비</dt><dd>바닥의 보따리를 밟으면 줍기</dd><dt>가방</dt><dd>B 키 또는 돈이 적힌 단추</dd><dt>대화</dt><dd>가까이에서 E</dd><dt>회복</dt><dd>싸우지 않을 때 저절로 회복</dd></dl><p class="rew">진행 상황은 이 브라우저에 직업별로 자동 저장됩니다.</p>',[['계속하기',null,1],['직업 고르기로 나가기',toTitle]]);
 
 /* ---------- 시작 화면 ---------- */
 const drawPicks=()=>{for(const k in CLS){const e=$('p-'+k),w=e.clientWidth,h=e.clientHeight;if(!w)continue;if(e.width!==(w*DPR|0)||e.height!==(h*DPR|0)){e.width=w*DPR;e.height=h*DPR}const g=e.getContext('2d'),s=Math.min(h/88,w/58);g.setTransform(DPR,0,0,DPR,0,0);g.clearRect(0,0,w,h);g.translate(w/2-s*2,h-s*5);g.scale(s,s);el(g,0,0,20,5,'#0005');hero(g,k,T,k===pick&&!calm,1,0)}};
