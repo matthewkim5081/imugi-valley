@@ -64,6 +64,8 @@ h1,h2{font-family:"Yeon Sung","Noto Sans KR",sans-serif;font-weight:400;line-hei
 .tip b{display:block;font-size:15px}
 .act:first-child .tip{left:0;transform:none}.act:last-child .tip{left:auto;right:0;transform:none}
 @media(hover:hover){.act:hover .tip{display:block}}
+#auto{position:absolute;right:12px;bottom:calc(100% + 10px);width:60px;height:60px;border-radius:50%;padding:0;background:var(--lac);border:3px solid var(--leaf);font-weight:700;font-size:15px;line-height:1.15;color:var(--soft)}
+#auto[aria-pressed=true]{background:var(--red);border-color:#fff;color:#fff;box-shadow:0 0 0 4px #d5412f66}
 .xp{height:16px;margin:0;border-radius:0}
 .xp i{background:var(--gold)}.xp b{line-height:16px}
 #cast{position:absolute;left:50%;bottom:150px;transform:translateX(-50%);width:240px;height:24px;border:2px solid #fff;margin:0}
@@ -137,7 +139,7 @@ button.coin{gap:7px;flex:1;position:relative}button.coin:hover{background:var(--
 @media(max-width:520px){
  .picks{gap:7px}.pick canvas{height:150px}.pick h2{font-size:26px}.pick span{display:none}
  .info{padding:12px 14px}.info ul{grid-template-columns:minmax(0,1fr);gap:4px}
- #cast{bottom:132px}#msg{bottom:164px;font-size:15px}#talk{bottom:172px}
+ #cast{bottom:132px;width:200px}#msg{bottom:180px;font-size:15px}#talk{bottom:208px}
 }
 @media(max-height:620px) and (min-width:521px){.pick canvas{height:130px}#title h1{font-size:52px}.tin{gap:8px;padding-block:10px}}
 </style>
@@ -164,7 +166,7 @@ button.coin{gap:7px;flex:1;position:relative}button.coin:hover{background:var(--
   <div id="msg" style="opacity:0" role="status"></div>
   <button id="talk" hidden></button>
   <div class="bar" id="cast" hidden><i id="cbar"></i><b id="cnm"></b></div>
-  <div class="foot"><div class="bar xp"><i id="xpb"></i><b id="xpt"></b></div><div class="acts" id="acts"></div><div class="beam"></div></div>
+  <div class="foot"><button id="auto" aria-pressed="false" aria-label="자동사냥">자동<br>사냥</button><div class="bar xp"><i id="xpb"></i><b id="xpt"></b></div><div class="acts" id="acts"></div><div class="beam"></div></div>
 </div>
 
 <div id="title">
@@ -386,13 +388,46 @@ const use=i=>{if(!P||P.dead||paused||mode!=='play')return;
  P.queue=null;if(s.cast){P.goal=null;P.cast={i,t:0,d:s.cast,tg:P.tg}}else fire(i,P.tg)};
 const fire=(i,m)=>{const s=CLS[P.cls].sk[i];if(s.tg&&(!m||m.dead))return;P.res-=s.cost;P.cds[i]=s.cd;P.gcd=s.cast?.1:.55;if(m)P.face=m.x<P.x?-1:1;s.f(m)};
 
-/* ---------- 갱신 ---------- */
 const keys={};let joy=null;
+/* ---------- 자동사냥: 몬스터를 찾아가 싸우고 줍고 쉰다. 보스에게 먼저 덤비지 않고, 보스전의 붉은 바닥은 직접 피해야 한다 ---------- */
+let auto=false,wl=null;
+const awake=async()=>{try{if(auto&&!wl&&!document.hidden){wl=await navigator.wakeLock.request('screen');wl.addEventListener('release',()=>wl=null);if(!auto)wl.release()}else if(!auto&&wl)wl.release()}catch{}};
+const setAuto=(v,s)=>{auto=v;$('auto').setAttribute('aria-pressed',v);if(P){Object.assign(P,{hold:0,wait:0,rest:0,dodge:0,lure:0,am:null,at:0});if(!P.talk)P.goal=null;if(!v&&P.tg&&P.tg.st!=='fight'){P.tg=null;P.chase=false}}if(s)say(s);awake()};
+const prey=()=>{const l=mobs.filter(m=>!m.dead&&!m.boss&&m.k!=='lump'&&m.st!=='home'&&!(m.skip>T));let a=l;
+ if(map==='vale'){const q=Q[P.q],k=q&&P.qs==='on'&&MOB[q.k].n0?q.k:['fox','goblin','boar'].find(k=>MOB[k].lv+(MOB[k].rng&&P.cls==='mage'?2:0)<=P.lv);a=l.filter(m=>m.k===k);if(!a.length)return{x:MOB[k].c[0],y:MOB[k].c[1],spot:1}}
+ return a.reduce((b,m)=>!b||dist(m,P)<dist(b,P)?m:b,null)};
+const goTo=o=>{P.tg=null;P.queue=null;P.chase=false;if(!P.goal||dist(P.goal,o)>30)P.goal={x:o.x,y:o.y}};
+const autoSkill=m=>{if(P.cast||P.gcd>0)return;const S=CLS[P.cls].sk,d=dist(m,P),hp=P.hp/P.max,n=r=>near(P,r).filter(o=>o.st==='fight').length,
+  ok=i=>P.lv>=LVREQ[i]&&P.cds[i]<=0&&P.res>=S[i].cost&&(!S[i].tg||d<=S[i].range+m.r);
+ const i={warrior:()=>ok(3)&&hp<.6&&n(170)?3:ok(1)&&d>95&&!m.boss?1:ok(2)&&n(105)>1?2:ok(0)?0:-1,
+  mage:()=>ok(1)&&(hp<.9&&n(130)||hp<.75&&n(300))?1:ok(2)?2:ok(0)?0:-1,
+  priest:()=>ok(1)&&hp<.55?1:ok(3)&&hp<.85&&P.shield<=0&&n(400)?3:ok(2)&&!(m.dot>1)?2:ok(0)?0:-1}[P.cls]();if(i>=0)use(i)};
+const autoP=dt=>{if(!auto)return;if(P.dead)return setAuto(false);
+ if(joy&&joy.on||['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].some(k=>keys[k])){P.wait=.6;P.dodge=P.hold=0;return}
+ if(P.hp<P.max*(P.cls==='mage'?.5:.4)&&P.combat>0&&P.pots&&P.pcd<=0)use(4);
+ if(P.hold){if(P.goal||P.talk)return;P.hold=0}if((P.wait-=dt)>0)return;
+ const big=boss&&!boss.dead&&boss.st==='fight';
+ if(!big){const z=zones.find(z=>!z.hit&&z.t>.25&&inZone(z));if(z&&!P.dodge){const dx=P.x-z.x,dy=P.y-z.y;let a=Math.atan2(dy,dx),q=z.r+26;if(z.k==='l'){const v=-dx*Math.sin(z.a)+dy*Math.cos(z.a);a=z.a+(v<0?-1:1)*Math.PI/2;q=z.w/2+30-Math.abs(v)}else if(Math.hypot(dx,dy)<6){const h=P.tg&&P.tg.k==='duok'&&P.tg;a=h?Math.atan2(h.hy-P.y,h.hx-P.x):R(0,TAU)}
+   P.cast=null;P.queue=null;P.dodge=1;P.goal=z.k==='l'?{x:P.x+Math.cos(a)*q,y:P.y+Math.sin(a)*q}:{x:z.x+Math.cos(a)*q,y:z.y+Math.sin(a)*q}}
+  if(P.dodge){if(P.goal&&zones.length)return;P.dodge=0;P.goal=null}}
+ if(P.cast)return;
+ const foes=mobs.filter(m=>!m.dead&&m.st==='fight'&&dist(m,P)<520),add=foes.filter(m=>!m.boss).sort((a,b)=>dist(a,P)-dist(b,P))[0];
+ let m=foes.includes(P.tg)&&!(P.tg.boss&&add)?P.tg:add||foes[0];
+ if(!m){const mp=P.cls!=='warrior';if(P.hp<P.max*(mp?.72:.55)||mp&&P.res<35)P.rest=1;if(P.hp>=P.max*.95&&(!mp||P.res>=80))P.rest=0;
+  const o=P.bag.length<BAGN&&loots.filter(o=>dist(o,P)<420&&!(o.skip>T)).sort((a,b)=>dist(a,P)-dist(b,P))[0];if(o){if((o.w=(o.w||0)+dt)>9)o.skip=T+60;return goTo(o)}
+  if(P.rest){P.goal=null;P.chase=false;P.tg=null;return}
+  m=P.tg&&!P.tg.dead&&P.tg.st!=='home'?P.tg:prey();if(!m&&mobs.some(m=>!m.dead&&!m.boss)){P.goal=null;P.chase=false;return}if(!m)return setAuto(false,boss?'남은 건 보스뿐이다. 직접 겨뤄 보자':'사냥할 몬스터가 없다');
+  if(m.spot)return dist(m,P)>60?goTo(m):void 0;if(dist(m,P)>500)return goTo(m)}
+ if(P.am===m&&P.ah===m.hp){if((P.at+=dt)>10){m.skip=T+30;P.tg=null;P.at=0;return}}else{P.am=m;P.ah=m.hp;P.at=0}
+ if(m.k==='duok'&&m.st==='fight'){const H={x:m.hx,y:m.hy};if(P.lure||dist(m,H)>250)P.lure=dist(P,H)>90;if(P.lure){P.tg=m;P.queue=null;P.chase=false;P.goal=H;return}}
+ P.tg=m;P.goal=null;P.chase=!zones.some(z=>!z.hit)||dist(m,P)<=CLS[P.cls].range+m.r;autoSkill(m)};
+
+/* ---------- 갱신 ---------- */
 const walk=(o,x,y,sp,dt)=>{const d=Math.hypot(x-o.x,y-o.y);if(d<2)return true;const s=Math.min(d,sp*dt);o.x+=(x-o.x)/d*s;o.y+=(y-o.y)/d*s;if(Math.abs(x-o.x)>3)o.face=x<o.x?-1:1;return d<4};
 const step=dt=>{T+=dt;
  for(const p of parts){p.t-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=90*dt}parts=parts.filter(p=>p.t>0);
  for(const f of floats)f.t+=dt;floats=floats.filter(f=>f.t<1);for(const r of rings)r.t+=dt*2.600;rings=rings.filter(r=>r.t<1);for(const b of bolts)b.t-=dt;bolts=bolts.filter(b=>b.t>0);
- shake=Math.max(0,shake-dt*30);if(P){upP(dt);upLoot(dt)}mobs.forEach(m=>upM(m,dt));mobs=mobs.filter(m=>!(m.dead&&(m.k==='snake'||m.k==='lump'||m.boss)));
+ shake=Math.max(0,shake-dt*30);if(P){autoP(dt);upP(dt);upLoot(dt)}mobs.forEach(m=>upM(m,dt));mobs=mobs.filter(m=>!(m.dead&&(m.k==='snake'||m.k==='lump'||m.boss)));
  for(const s of shots){const t=s.to,ty=t===P?t.y-26:t.y-Math.min(t.h*.6,60),d=Math.hypot(t.x-s.x,ty-s.y),v=s.spd*dt;if(t.dead)s.end=1;else if(d<=v+6){s.end=1;s.fn()}else{s.x+=(t.x-s.x)/d*v;s.y+=(ty-s.y)/d*v;if(Math.random()<.7)part(s.x,s.y,s.col,.3)}}shots=shots.filter(s=>!s.end);
  for(const z of zones){z.t+=dt;if(z.hit){z.tk-=dt;if(z.tk<=0&&!P.dead&&inZone(z)){z.tk=.6;hurt(z.dmg*.3)}if(z.t>z.d+z.hold)z.end=1}else if(z.t>=z.d){if(z.hold){z.hit=1;z.tk=.6}else z.end=1;if(z.fn)z.fn();if(inZone(z)&&!P.dead)hurt(z.dmg);if(z.k==='c')burst(z.x,z.y,z.col,18);else for(let i=0;i<24;i++)part(z.x+Math.cos(z.a)*i*z.len/24,z.y+Math.sin(z.a)*i*z.len/24,z.col,.5,R(-40,40),R(-70,10));shake=Math.max(shake,5);sfx(80,.2,'sawtooth',.08,40)}}zones=zones.filter(z=>!z.end)};
 const inZone=z=>{const dx=P.x-z.x,dy=P.y-z.y;if(z.k==='c')return Math.hypot(dx,dy/.8)<z.r+4;const u=dx*Math.cos(z.a)+dy*Math.sin(z.a),v=-dx*Math.sin(z.a)+dy*Math.cos(z.a);return u>0&&u<z.len&&Math.abs(v)<z.w/2+6};
@@ -580,7 +615,7 @@ const bag=sell=>{if(!P||P.dead||mode!=='play')return;P.cast=null;let sel=null,su
 const shop=()=>{const it=[['물약','생명력 45% 회복',15,()=>P.pots++,P.pots+'개 보유',true],['무기 벼리기',`${CLS[P.cls].wpn} 공격력 +5`,40*(P.wpn+1),()=>P.wpn++,P.wpn+' / 5단계',P.wpn<5],['갑옷 덧대기','생명력 +16, 받는 피해 5% 감소',40*(P.arm+1),()=>P.arm++,P.arm+' / 5단계',P.arm<5]];
  dialog(`<h2 id="dh">대장간</h2><p>튼튼한 물건만 판다네. 지금 <b>${P.gold}냥</b>을 갖고 있구먼.</p><div class="shop">${it.map((s,i)=>`<button class="btn" id="b${i}" ${!s[5]||P.gold<s[2]?'disabled':''}><span>${s[0]}<small>${s[1]}. ${s[4]}</small></span><em>${s[5]?s[2]+'냥':'최고 단계'}</em></button>`).join('')}</div>`,[['장비 팔기',()=>bag(true)],['나가기']]);
  it.forEach((s,i)=>$('b'+i).onclick=()=>{P.gold-=s[2];s[3]();P.max=maxHp();sfx(880,.15,'triangle',.13,1200);save();shop();const b=$('b'+i);b.disabled||b.focus()})};
-const help=()=>dialog('<h2 id="dh">조작법</h2><dl class="keys"><dt>이동</dt><dd>WASD, 화살표 키, 바닥 클릭. 터치는 화면을 끌기</dd><dt>대상 선택</dt><dd>적을 클릭하거나 Tab. 고르면 다가가 자동으로 공격</dd><dt>기술</dt><dd>1, 2, 3, 4번 키 또는 아래 단추</dd><dt>물약</dt><dd>5번 키</dd><dt>장비</dt><dd>바닥의 보따리를 밟으면 줍기</dd><dt>가방</dt><dd>B 키 또는 돈이 적힌 단추</dd><dt>대화</dt><dd>가까이에서 E</dd><dt>회복</dt><dd>싸우지 않을 때 저절로 회복</dd></dl><p class="rew">진행 상황은 이 브라우저에 직업별로 자동 저장됩니다.</p>',[['계속하기',null,1],['직업 고르기로 나가기',toTitle]]);
+const help=()=>dialog('<h2 id="dh">조작법</h2><dl class="keys"><dt>이동</dt><dd>WASD, 화살표 키, 바닥 클릭. 터치는 화면을 끌기</dd><dt>대상 선택</dt><dd>적을 클릭하거나 Tab. 고르면 다가가 자동으로 공격</dd><dt>기술</dt><dd>1, 2, 3, 4번 키 또는 아래 단추</dd><dt>물약</dt><dd>5번 키</dd><dt>자동사냥</dt><dd>R 키 또는 자동사냥 단추. 켜 둔 채 화면을 끌면 직접 움직임. 보스의 붉은 바닥은 직접 피하기</dd><dt>장비</dt><dd>바닥의 보따리를 밟으면 줍기</dd><dt>가방</dt><dd>B 키 또는 돈이 적힌 단추</dd><dt>대화</dt><dd>가까이에서 E</dd><dt>회복</dt><dd>싸우지 않을 때 저절로 회복</dd></dl><p class="rew">진행 상황은 이 브라우저에 직업별로 자동 저장됩니다.</p>',[['계속하기',null,1],['직업 고르기로 나가기',toTitle]]);
 
 /* ---------- 시작 화면 ---------- */
 const drawPicks=()=>{for(const k in CLS){const e=$('p-'+k),w=e.clientWidth,h=e.clientHeight;if(!w)continue;if(e.width!==(w*DPR|0)||e.height!==(h*DPR|0)){e.width=w*DPR;e.height=h*DPR}const g=e.getContext('2d'),s=Math.min(h/88,w/58);g.setTransform(DPR,0,0,DPR,0,0);g.clearRect(0,0,w,h);g.translate(w/2-s*2,h-s*5);g.scale(s,s);el(g,0,0,20,5,'#0005');hero(g,k,T,k===pick&&!calm,1,0)}};
@@ -590,30 +625,30 @@ const choose=k=>{pick=k;const s=load(k);for(const q in CLS)$('k-'+q).setAttribut
 $('picks').innerHTML=Object.entries(CLS).map(([k,v])=>`<button class="pick" id="k-${k}"><canvas id="p-${k}"></canvas><h2>${v.n}</h2><span>${v.d}</span></button>`).join('');for(const k in CLS)$('k-'+k).onclick=()=>choose(k);
 const begin=(k,s)=>{try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume()}catch{}
  P={cls:k,lv:1,xp:0,gold:10,pots:2,wpn:0,arm:0,q:0,qs:'new',qn:0,won:0,seen:0,won2:0,mk:0,re:0,...s,x:VIL.x+60,y:VIL.y+30,face:1,dx:1,dy:0,t:0,cds:[0,0,0,0],gcd:0,pcd:0,combat:0,block:0,shield:0,sht:0,atk:0,spin:0,bt:0,aat:0,stuck:0,blk:0,path:null,queue:null,tg:null,goal:null,cast:null};
- P.bag=(Array.isArray(P.bag)?P.bag:[]).filter(okItem).slice(0,BAGN).map(i=>({...i}));P.eq=Object.fromEntries(Object.entries(P.eq||{}).filter(([q,i])=>okItem(i)&&i.s===q));setMap('vale');sum();
+ setAuto(false);P.bag=(Array.isArray(P.bag)?P.bag:[]).filter(okItem).slice(0,BAGN).map(i=>({...i}));P.eq=Object.fromEntries(Object.entries(P.eq||{}).filter(([q,i])=>okItem(i)&&i.s===q));setMap('vale');sum();
  P.max=maxHp();P.hp=P.max;P.res=k==='warrior'?0:100;shots=[];zones=[];floats=[];curR=-1;cam.ok=false;populate();wake();bar();mode='play';paused=false;$('title').hidden=true;$('hud').hidden=false;document.activeElement&&document.activeElement.blur();save();if(!s)setTimeout(()=>P&&mode==='play'&&!paused&&map==='vale'&&talk(ELDER),1100)};
-const toTitle=()=>{save();P=null;loots=[];boss=null;shots=[];zones=[];mode='title';setMap('vale');populate();$('hud').hidden=true;$('title').hidden=false;choose(pick)};
+const toTitle=()=>{save();setAuto(false);P=null;loots=[];boss=null;shots=[];zones=[];mode='title';setMap('vale');populate();$('hud').hidden=true;$('title').hidden=false;choose(pick)};
 
 /* ---------- 입력: 한글 입력 상태에서도 되도록 e.code를 쓴다 ---------- */
 const NUM={Digit1:0,Digit2:1,Digit3:2,Digit4:3,Digit5:4,Numpad1:0,Numpad2:1,Numpad3:2,Numpad4:3,Numpad5:4};
 addEventListener('keydown',e=>{if(mode!=='play'||e.ctrlKey||e.metaKey||e.altKey)return;if(paused){if(shutOk&&(e.code==='Escape'||e.code==='KeyB'&&bagOpen&&!e.repeat))shut();return}
- if(e.code in NUM){e.preventDefault();if(!e.repeat)use(NUM[e.code])}else if(e.code==='Tab'){e.preventDefault();if(pickTarget(true))P.chase=false}else if(e.code==='KeyB'||e.code==='KeyI'){if(!e.repeat)bag()}else if(e.code==='KeyE'){const n=NPC.find(n=>dist(n,P)<78);if(n)talk(n)}else if(e.code==='Escape')P.tg?P.tg=null:help();else{if(/^Arrow/.test(e.code))e.preventDefault();keys[e.code]=true}});
+ if(e.code in NUM){e.preventDefault();if(!e.repeat)use(NUM[e.code])}else if(e.code==='Tab'){e.preventDefault();if(pickTarget(true))P.chase=false}else if(e.code==='KeyB'||e.code==='KeyI'){if(!e.repeat)bag()}else if(e.code==='KeyR'){if(!e.repeat)flip()}else if(e.code==='KeyE'){const n=NPC.find(n=>dist(n,P)<78);if(n)talk(n)}else if(e.code==='Escape')P.tg?P.tg=null:help();else{if(/^Arrow/.test(e.code))e.preventDefault();keys[e.code]=true}});
 addEventListener('keyup',e=>delete keys[e.code]);addEventListener('blur',()=>{for(const k in keys)delete keys[k];joy=null});
 const world=e=>({x:cam.x+(e.clientX-VW/2)/cam.z,y:cam.y+(e.clientY-VH/2)/cam.z});
-const tap=w=>{if(!P||P.dead)return;const raw={...w};const m=mobs.filter(m=>!m.dead&&Math.abs(m.x-w.x)<m.r+14&&w.y>m.y-m.h-12&&w.y<m.y+16).sort((a,b)=>dist(a,w)-dist(b,w))[0];if(m){P.tg=m;P.chase=true;P.goal=null;P.talk=null;return true}const n=NPC.find(n=>Math.abs(n.x-w.x)<26&&w.y>n.y-76&&w.y<n.y+14);P.talk=n||null;P.cast=null;P.chase=false;P.queue=null;P.goal=n?{x:n.x+20,y:n.y+34}:raw;if(map==='mine')hold(P.goal,14)};
+const tap=w=>{if(!P||P.dead)return;P.hold=1;const raw={...w};const m=mobs.filter(m=>!m.dead&&Math.abs(m.x-w.x)<m.r+14&&w.y>m.y-m.h-12&&w.y<m.y+16).sort((a,b)=>dist(a,w)-dist(b,w))[0];if(m){P.tg=m;P.chase=true;P.goal=null;P.talk=null;return true}const n=NPC.find(n=>Math.abs(n.x-w.x)<26&&w.y>n.y-76&&w.y<n.y+14);P.talk=n||null;P.cast=null;P.chase=false;P.queue=null;P.goal=n?{x:n.x+20,y:n.y+34}:raw;if(map==='mine')hold(P.goal,14)};
 let mouse=false;
 cv.addEventListener('pointerdown',e=>{if(mode!=='play'||paused)return;try{cv.setPointerCapture(e.pointerId)}catch{}if(e.pointerType==='mouse')mouse=!tap(world(e))&&!P.talk;else if(!joy)joy={id:e.pointerId,ox:e.clientX,oy:e.clientY,x:0,y:0,on:false}});
 cv.addEventListener('pointermove',e=>{if(joy&&e.pointerId===joy.id){const x=e.clientX-joy.ox,y=e.clientY-joy.oy,d=Math.hypot(x,y);if(d>12)joy.on=true;if(joy.on){const q=Math.max(d,46);joy.x=x/q;joy.y=y/q}}else if(mouse&&P&&!P.dead&&!paused){P.goal=world(e);if(map==='mine')hold(P.goal,14)}});
 const up=e=>{mouse=false;if(joy&&e.pointerId===joy.id){const j=joy;joy=null;if(!j.on&&e.type==='pointerup'&&!paused)tap(world(e))}};cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
 cv.addEventListener('contextmenu',e=>e.preventDefault());
-const spk=()=>$('snd').innerHTML=svg('<path d="M4 9v6h4l5 4V5L8 9z" fill="#fff"/>'+(sound?'<path d="M16 9a4 4 0 0 1 0 6M18.500 6a8 8 0 0 1 0 12"/>':'<path d="m17 9 5 6M22 9l-5 6"/>'));spk();$('snd').onclick=()=>{sound=!sound;spk();$('snd').blur()};$('menu').onclick=help;$('bagb').onclick=()=>bag();
+const spk=()=>$('snd').innerHTML=svg('<path d="M4 9v6h4l5 4V5L8 9z" fill="#fff"/>'+(sound?'<path d="M16 9a4 4 0 0 1 0 6M18.500 6a8 8 0 0 1 0 12"/>':'<path d="m17 9 5 6M22 9l-5 6"/>'));spk();$('snd').onclick=()=>{sound=!sound;spk();$('snd').blur()};$('menu').onclick=help;const flip=()=>{if(P&&!P.dead)setAuto(!auto,auto?'자동사냥을 껐다':'자동사냥 시작! 화면을 끌면 직접 움직인다')};$('auto').onclick=()=>{flip();$('auto').blur()};document.addEventListener('visibilitychange',awake);$('bagb').onclick=()=>bag();
 
 /* ---------- 반복 ---------- */
 let pt=performance.now();const frame=now=>{const dt=Math.min(.05,(now-pt)/1000);pt=now;if(!paused)step(dt);render();if(mode==='play')hud(dt);else drawPicks();requestAnimationFrame(frame)};
 const start=d=>{populate();choose(d.cls||'warrior');if(d.save)begin(d.save.cls,d.save);requestAnimationFrame(frame)};
 addEventListener('pagehide',save);
 window.claude?.hot?.snapshot?.(()=>({cls:pick,save:P?pack():null}));
-window.game={get P(){return P},get mobs(){return mobs},get zones(){return zones},get paused(){return paused},get loots(){return loots},better,equip,make,bag,keys,use,step,begin,inZone,talk,get NPC(){return NPC},get map(){return map},get gate(){return gate},get boss(){return boss},ROOM,travel,shut};
+window.game={get P(){return P},setAuto,get auto(){return auto},get mobs(){return mobs},get zones(){return zones},get paused(){return paused},get loots(){return loots},better,equip,make,bag,keys,use,step,begin,inZone,talk,get NPC(){return NPC},get map(){return map},get gate(){return gate},get boss(){return boss},ROOM,travel,shut};
 window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
 }
 </script>
